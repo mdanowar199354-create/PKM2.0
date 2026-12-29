@@ -655,6 +655,19 @@ function PortalShell() {
               joinRequests={joinRequests}
               currentUserId={user.uid}
               isAdmin={isAdmin}
+              backupData={{
+                classes,
+                students,
+                admissions,
+                attendance,
+                holidays,
+                exams,
+                results,
+                feeConfigs,
+                payments,
+                notices,
+                smsLogs,
+              }}
               onFeedback={showFeedback}
             />
           )}

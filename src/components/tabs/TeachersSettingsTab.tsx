@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Trash2, UserCheck, X } from 'lucide-react';
+import { Check, Copy, Download, Share2, Trash2, UserCheck, X } from 'lucide-react';
 import {
   approveJoinRequest,
   cleanupCollectionRecords,
@@ -8,7 +8,25 @@ import {
   updateMemberRole,
   updateSchoolInfo,
 } from '../../services/madrasaService';
-import type { JoinRequest, Member, School, UserRole } from '../../types/madrasa';
+import type {
+  Admission,
+  AttendanceRecord,
+  ClassFeeConfig,
+  Exam,
+  FeePayment,
+  Holiday,
+  JoinRequest,
+  Member,
+  Notice,
+  School,
+  SchoolClass,
+  SmsLog,
+  Student,
+  StudentResult,
+  UserRole,
+} from '../../types/madrasa';
+import { todayIso } from '../../utils/resultCalc';
+import { PWAInstallModal, useShareAppLink } from '../PWAControls';
 
 interface Props {
   school: School;
@@ -16,6 +34,19 @@ interface Props {
   joinRequests: JoinRequest[];
   currentUserId: string;
   isAdmin: boolean;
+  backupData: {
+    classes: SchoolClass[];
+    students: Student[];
+    admissions: Admission[];
+    attendance: AttendanceRecord[];
+    holidays: Holiday[];
+    exams: Exam[];
+    results: StudentResult[];
+    feeConfigs: ClassFeeConfig[];
+    payments: FeePayment[];
+    notices: Notice[];
+    smsLogs: SmsLog[];
+  };
   onFeedback: (msg: string, isError?: boolean) => void;
 }
 
@@ -25,6 +56,7 @@ export function TeachersSettingsTab({
   joinRequests,
   currentUserId,
   isAdmin,
+  backupData,
   onFeedback,
 }: Props) {
   const [name, setName] = useState(school.name);
@@ -32,6 +64,8 @@ export function TeachersSettingsTab({
   const [phone, setPhone] = useState(school.phone || '');
   const [code, setCode] = useState(school.code || '');
   const [saving, setSaving] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const { shareOrCopy } = useShareAppLink();
 
   const pendingRequests = joinRequests.filter((r) => r.status === 'PENDING');
 
@@ -41,6 +75,34 @@ export function TeachersSettingsTab({
       onFeedback(`জয়েন কোড (${school.joinCode}) কপি হয়েছে!`);
     } catch {
       onFeedback(`জয়েন কোড: ${school.joinCode}`);
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    try {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        school: {
+          name: school.name,
+          address: school.address || '',
+          phone: school.phone || '',
+          code: school.code || '',
+          joinCode: school.joinCode,
+        },
+        ...backupData,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `madrasa-backup-${todayIso()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onFeedback('সম্পূর্ণ ডেটা ব্যাকআপ ফাইল ডাউনলোড হয়েছে!');
+    } catch {
+      onFeedback('ব্যাকআপ ডাউনলোড করা যায়নি।', true);
     }
   };
 
@@ -96,6 +158,45 @@ export function TeachersSettingsTab({
           <Copy className="h-4 w-4" />
         </button>
       </div>
+
+      {/* App Download & Data Backup Card */}
+      <div className="rounded-2xl border border-[#E2E8E5] bg-white p-5">
+        <h3 className="text-base font-semibold text-[#13231D]">ডাউনলোড ও ব্যাকআপ</h3>
+        <p className="mt-1 text-xs text-[#52665E]">
+          যেকোনো মোবাইলে অ্যাপটি ইনস্টল করুন, অন্য শিক্ষকদের লিংক পাঠান অথবা সব তথ্যের ব্যাকআপ ফাইল নামিয়ে রাখুন।
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setShowInstallModal(true)}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0D6B4F] px-4 text-sm font-medium text-white hover:bg-[#09523C]"
+          >
+            <Download className="h-4 w-4" />
+            <span>মোবাইলে অ্যাপ ইনস্টল</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await shareOrCopy();
+              if (res === 'copied') onFeedback('অ্যাপের লিংক কপি হয়েছে!');
+            }}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4DFDA] bg-white px-4 text-sm font-medium text-[#13231D] hover:bg-[#ECF5F1]"
+          >
+            <Share2 className="h-4 w-4 text-[#0D6B4F]" />
+            <span>অ্যাপ লিংক শেয়ার</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4DFDA] bg-white px-4 text-sm font-medium text-[#13231D] hover:bg-[#ECF5F1]"
+          >
+            <Download className="h-4 w-4 text-[#0D6B4F]" />
+            <span>ডেটা ব্যাকআপ (JSON)</span>
+          </button>
+        </div>
+      </div>
+
+      {showInstallModal && <PWAInstallModal onClose={() => setShowInstallModal(false)} />}
 
       {/* Pending Join Requests (Admin Only) */}
       {isAdmin && pendingRequests.length > 0 && (
