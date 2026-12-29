@@ -1,4 +1,4 @@
-name: Build Madrasa Portal
+name: Build Madrasa Portal & Android APK
 
 on:
   push:
@@ -24,27 +24,52 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build production bundle
+      - name: Build production web bundle
         run: npm run build
 
-      - name: Package zip for download
+      - name: Package web zip
         run: |
           cd dist
           zip -r ../madrasa-portal-web.zip .
 
-      - name: Upload built app package
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Android APK
+        working-directory: android-app
+        run: gradle assembleDebug --no-daemon
+
+      - name: Prepare APK file
+        run: cp android-app/app/build/outputs/apk/debug/app-debug.apk madrasa-portal.apk
+
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: madrasa-portal-dist
-          path: dist/
+          name: madrasa-portal-apk
+          path: madrasa-portal.apk
           retention-days: 30
 
-      - name: Publish downloadable GitHub Release
+      - name: Upload Web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: madrasa-portal-web
+          path: madrasa-portal-web.zip
+          retention-days: 30
+
+      - name: Publish downloadable GitHub Release (APK + Web)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest madrasa-portal-web.zip --clobber
+            gh release upload latest madrasa-portal.apk madrasa-portal-web.zip --clobber
           else
-            gh release create latest madrasa-portal-web.zip --title "Madrasa Portal (Latest Build)" --notes "Download madrasa-portal-web.zip for the ready-to-host production build."
+            gh release create latest madrasa-portal.apk madrasa-portal-web.zip --title "Madrasa Portal (Latest APK & Web)" --notes "Download madrasa-portal.apk to install on Android phones, or madrasa-portal-web.zip for web hosting."
           fi
