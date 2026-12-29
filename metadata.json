@@ -1,0 +1,6 @@
+{
+  "name": "মাদ্রাসা পোর্টাল",
+  "description": "অনলাইন মাদ্রাসা ও শিক্ষা প্রতিষ্ঠান ব্যবস্থাপনা পোর্টাল — শিক্ষার্থী, ভর্তি, হাজিরা, পরীক্ষা, ফলাফল, প্রবেশ পত্র, আসন বিন্যাস, ফি ও পে-স্লিপ এবং নোটিশ ব্যবস্থাপনা।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile mapping an authenticated user to their active madrasa.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "activeSchoolId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "updatedAt"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Madrasa institution document owned by the headmaster/founder.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 40 },
+        "joinCode": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^[A-Z0-9\\-]+$" },
+        "establishedYear": { "type": "string", "maxLength": 10 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "joinCode", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SchoolCode": {
+      "title": "SchoolCode",
+      "description": "Publicly queryable join code pointer mapping a short code to a schoolId.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "schoolName", "ownerId", "createdAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "School-wide mobile banking and SMS configuration.",
+      "type": "object",
+      "properties": {
+        "bkashNumber": { "type": "string", "maxLength": 32 },
+        "nagadNumber": { "type": "string", "maxLength": 32 },
+        "rocketNumber": { "type": "string", "maxLength": 32 },
+        "paymentInstruction": { "type": "string", "maxLength": 300 },
+        "autoSmsEnabled": { "type": "boolean" },
+        "smsSenderName": { "type": "string", "maxLength": 60 },
+        "smsSenderPhone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoSmsEnabled", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Teacher or admin member with access to a madrasa.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["ADMIN", "TEACHER"] },
+        "assignedClassId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "role", "active", "createdAt", "updatedAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Pending request from a teacher who signed in with Google and entered the school join code.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "status", "createdAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Class or department (e.g., হিফয, নাজেরা, ১ম শ্রেণি).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "section": { "type": "string", "maxLength": 40 },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "teacherName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "academicYear", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record inside a class.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "guardianPhone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 240 },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "GRADUATED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "name", "roll", "status", "createdAt", "updatedAt"]
+    },
+    "Admission": {
+      "title": "Admission",
+      "description": "Student admission application record.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "guardianPhone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 240 },
+        "previousSchool": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "appliedDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "studentName", "appliedDate", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance map for a single class and date.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "records": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "date", "records", "updatedAt"]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Academic holiday calendar entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "createdAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Exam definition with subject full marks.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "term": { "type": "string", "maxLength": 60 },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "examDate": { "type": "string", "maxLength": 30 },
+        "subjects": { "type": "array" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "name", "academicYear", "subjects", "published", "createdAt", "updatedAt"]
+    },
+    "StudentResult": {
+      "title": "StudentResult",
+      "description": "Marks and calculated GPA/grade for a student in an exam.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentRoll": { "type": "string", "maxLength": 24 },
+        "marks": { "type": "object" },
+        "totalMarks": { "type": "number" },
+        "fullMarks": { "type": "number" },
+        "gpa": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 10 },
+        "passed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "classId", "studentId", "studentName", "studentRoll", "marks", "totalMarks", "fullMarks", "gpa", "grade", "passed", "updatedAt"]
+    },
+    "ClassFeeConfig": {
+      "title": "ClassFeeConfig",
+      "description": "Configured fee schedule for a class.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "admissionFee": { "type": "number" },
+        "monthlyFee": { "type": "number" },
+        "examFee": { "type": "number" },
+        "otherFee": { "type": "number" },
+        "totalAnnualFee": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "admissionFee", "monthlyFee", "examFee", "otherFee", "totalAnnualFee", "updatedAt"]
+    },
+    "FeePayment": {
+      "title": "FeePayment",
+      "description": "Recorded fee payment receipt.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentRoll": { "type": "string", "maxLength": 24 },
+        "receiptNo": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "maxLength": 60 },
+        "method": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "ROCKET", "BANK"] },
+        "monthLabel": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["PAID", "PARTIAL", "DUE"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "paidDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "studentId", "studentName", "studentRoll", "receiptNo", "amount", "category", "method", "status", "paidDate", "createdAt", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "School notice board and live banner announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["GENERAL", "EXAM", "HOLIDAY", "FEE", "URGENT"] },
+        "isLiveBanner": { "type": "boolean" },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "isLiveBanner", "createdAt", "updatedAt"]
+    },
+    "SmsLog": {
+      "title": "SmsLog",
+      "description": "Log of guardian SMS messages prepared or sent.",
+      "type": "object",
+      "properties": {
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "message": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["ABSENT", "RESULT", "FEE", "NOTICE", "GENERAL"] },
+        "status": { "type": "string", "enum": ["OPENED", "SENT", "DRAFT"] },
+        "sentBy": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientName", "phone", "message", "type", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile pointing to active madrasa."
+    },
+    "/schoolCodes/{code}": {
+      "schema": { "$ref": "#/entities/SchoolCode" },
+      "description": "Lookup document enabling teachers to join a school via short code."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "Madrasa institution root document."
+    },
+    "/schools/{schoolId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSettings" },
+      "description": "Mobile banking and SMS sender settings."
+    },
+    "/schools/{schoolId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Authorized teachers and admins for this madrasa."
+    },
+    "/schools/{schoolId}/joinRequests/{uid}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Pending teacher access requests."
+    },
+    "/schools/{schoolId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Classes and departments."
+    },
+    "/schools/{schoolId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Enrolled students."
+    },
+    "/schools/{schoolId}/admissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/Admission" },
+      "description": "Admission applications."
+    },
+    "/schools/{schoolId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records."
+    },
+    "/schools/{schoolId}/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Holiday calendar."
+    },
+    "/schools/{schoolId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Exams and subject definitions."
+    },
+    "/schools/{schoolId}/results/{resultId}": {
+      "schema": { "$ref": "#/entities/StudentResult" },
+      "description": "Student exam marks and calculated results."
+    },
+    "/schools/{schoolId}/feeConfigs/{classId}": {
+      "schema": { "$ref": "#/entities/ClassFeeConfig" },
+      "description": "Class-level fee configurations."
+    },
+    "/schools/{schoolId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePayment" },
+      "description": "Recorded fee payments and receipts."
+    },
+    "/schools/{schoolId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Notices and live banner."
+    },
+    "/schools/{schoolId}/smsLogs/{smsId}": {
+      "schema": { "$ref": "#/entities/SmsLog" },
+      "description": "Guardian SMS history."
+    }
+  }
+}

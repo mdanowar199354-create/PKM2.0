@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0D6B4F"/>
+  <g transform="translate(256, 256)">
+    <!-- Eight-point geometric star -->
+    <rect x="-120" y="-120" width="240" height="240" rx="14" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+    <rect x="-120" y="-120" width="240" height="240" rx="14" transform="rotate(45)" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+    <!-- Inner subtle gold crescent -->
+    <path d="M 0 -86 A 32 32 0 1 0 30 -44 A 24 24 0 1 1 0 -86 Z" fill="#E6B95C"/>
+    <!-- Open book -->
+    <path d="M -68 2 C -38 -10, -14 -4, 0 14 C 14 -4, 38 -10, 68 2 L 68 58 C 38 46, 14 52, 0 68 C -14 52, -38 46, -68 58 Z" fill="none" stroke="#E6B95C" stroke-width="14" stroke-linejoin="round"/>
+    <line x1="0" y1="14" x2="0" y2="68" stroke="#E6B95C" stroke-width="10"/>
+    <!-- Rihal stand -->
+    <line x1="-42" y1="90" x2="0" y2="64" stroke="#E6B95C" stroke-width="12" stroke-linecap="round"/>
+    <line x1="42" y1="90" x2="0" y2="64" stroke="#E6B95C" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>
