@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,9 +27,24 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Package zip for download
+        run: |
+          cd dist
+          zip -r ../madrasa-portal-web.zip .
+
       - name: Upload built app package
         uses: actions/upload-artifact@v4
         with:
           name: madrasa-portal-dist
           path: dist/
           retention-days: 30
+
+      - name: Publish downloadable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest madrasa-portal-web.zip --clobber
+          else
+            gh release create latest madrasa-portal-web.zip --title "Madrasa Portal (Latest Build)" --notes "Download madrasa-portal-web.zip for the ready-to-host production build."
+          fi
