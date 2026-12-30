@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
@@ -26,12 +26,21 @@ import {
 } from './lib/firebase';
 import {
   createClass,
+  deleteClassesBatch,
+  ensureStandardClasses,
   findOwnedSchools,
   getMemberDoc,
   getMyJoinRequest,
   getUserProfile,
   schoolQueries,
+  syncPrimaryClassSubjects,
 } from './services/madrasaService';
+import {
+  STANDARD_CLASSES,
+  isLegacyUnwantedClassName,
+  sortClassesStandard,
+  toBnNumber,
+} from './utils/resultCalc';
 import type {
   Admission,
   AttendanceRecord,
@@ -83,6 +92,8 @@ function PortalShell() {
   const [authError, setAuthError] = useState('');
 
   const [resolvingSchool, setResolvingSchool] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [resolveTick, setResolveTick] = useState(0);
   const [activeSchoolId, setActiveSchoolId] = useState<string | null>(null);
   const [isMemberActive, setIsMemberActive] = useState(false);
   const [memberDoc, setMemberDoc] = useState<Member | null>(null);
@@ -113,6 +124,11 @@ function PortalShell() {
   const [showCreateClass, setShowCreateClass] = useState(false);
   const [newClassName, setNewClassName] = useState('');
   const [newClassSection, setNewClassSection] = useState('ক');
+  const [classesLoaded, setClassesLoaded] = useState(false);
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
+  const [examsLoaded, setExamsLoaded] = useState(false);
+  const [resultsLoaded, setResultsLoaded] = useState(false);
+  const legacyCleanedSchoolRef = useRef<string | null>(null);
   const [printModal, setPrintModal] = useState<PrintModalState>(null);
   const [feedback, setFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
 
@@ -143,15 +159,32 @@ function PortalShell() {
       setMemberDoc(null);
       setPendingRequest(null);
       setSchool(null);
+      setResolveError(null);
       return;
     }
 
     let cancelled = false;
     setResolvingSchool(true);
+    setResolveError(null);
 
-    (async () => {
+    const resolveWithRetry = async () => {
       try {
-        const profile = await getUserProfile(user.uid);
+        let profile;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            profile = await getUserProfile(user.uid);
+            break;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (attempt < 2 && (msg.includes('offline') || msg.includes('unavailable'))) {
+              await new Promise((r) => window.setTimeout(r, attempt === 0 ? 800 : 1800));
+              if (cancelled) return;
+              continue;
+            }
+            throw err;
+          }
+        }
+
         let candidateId = profile?.activeSchoolId || '';
 
         if (!candidateId) {
@@ -165,7 +198,6 @@ function PortalShell() {
           setActiveSchoolId(null);
           setIsMemberActive(false);
           setPendingRequest(null);
-          setResolvingSchool(false);
           return;
         }
 
@@ -186,16 +218,27 @@ function PortalShell() {
           setPendingRequest(req);
         }
       } catch (err) {
-        console.error('Error resolving school:', err);
+        if (!cancelled) {
+          console.error('Error resolving school:', err);
+          setResolveError('সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।');
+        }
       } finally {
         if (!cancelled) setResolvingSchool(false);
       }
-    })();
+    };
+
+    resolveWithRetry();
+
+    const handleOnline = () => {
+      setResolveTick((t) => t + 1);
+    };
+    window.addEventListener('online', handleOnline);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnline);
     };
-  }, [authReady, user]);
+  }, [authReady, user, resolveTick]);
 
   // Listen to member doc when waiting for approval so portal unlocks live!
   useEffect(() => {
@@ -249,12 +292,18 @@ function PortalShell() {
       ),
       onSnapshot(
         schoolQueries.classes(sid),
-        (snap) => setClasses(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) }))),
+        (snap) => {
+          setClasses(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })));
+          setClassesLoaded(true);
+        },
         (e) => handleFirestoreError(e, OperationType.LIST, `schools/${sid}/classes`)
       ),
       onSnapshot(
         schoolQueries.students(sid),
-        (snap) => setStudents(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))),
+        (snap) => {
+          setStudents(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) })));
+          setStudentsLoaded(true);
+        },
         (e) => handleFirestoreError(e, OperationType.LIST, `schools/${sid}/students`)
       ),
       onSnapshot(
@@ -274,12 +323,18 @@ function PortalShell() {
       ),
       onSnapshot(
         schoolQueries.exams(sid),
-        (snap) => setExams(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Exam, 'id'>) }))),
+        (snap) => {
+          setExams(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Exam, 'id'>) })));
+          setExamsLoaded(true);
+        },
         (e) => handleFirestoreError(e, OperationType.LIST, `schools/${sid}/exams`)
       ),
       onSnapshot(
         schoolQueries.results(sid),
-        (snap) => setResults(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudentResult, 'id'>) }))),
+        (snap) => {
+          setResults(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudentResult, 'id'>) })));
+          setResultsLoaded(true);
+        },
         (e) => handleFirestoreError(e, OperationType.LIST, `schools/${sid}/results`)
       ),
       onSnapshot(
@@ -361,6 +416,80 @@ function PortalShell() {
     }
   };
 
+  const sortedClasses = useMemo(() => sortClassesStandard(classes), [classes]);
+
+  // Automatically remove empty legacy classes (নাজেরা, নূরানী, হিফজ, প্রথম শ্রেণী, ১ম শ্রেণি) once data loads for admin
+  useEffect(() => {
+    if (!isAdmin || !school || !classesLoaded || !studentsLoaded) return;
+    if (legacyCleanedSchoolRef.current === school.id) return;
+    legacyCleanedSchoolRef.current = school.id;
+
+    const studentClassIds = new Set(students.map((s) => s.classId));
+    const emptyLegacyIds = classes
+      .filter((c) => isLegacyUnwantedClassName(c.name) && !studentClassIds.has(c.id))
+      .map((c) => c.id);
+
+    if (emptyLegacyIds.length > 0) {
+      deleteClassesBatch(school.id, emptyLegacyIds).catch(() => {});
+    }
+  }, [isAdmin, school, classesLoaded, studentsLoaded, classes, students]);
+
+  // Sync missing standard classes (শিশু–আলিম ২য় বিজ্ঞান/মানবিক) once per school
+  useEffect(() => {
+    if (!isAdmin || !school || !classesLoaded) return;
+    const storageKey = `madrasa_seeded_classes_v3_${school.id}`;
+    if (localStorage.getItem(storageKey)) return;
+    localStorage.setItem(storageKey, '1');
+
+    ensureStandardClasses(school.id, classes, memberDoc?.name || user?.displayName || '').catch(() => {});
+  }, [isAdmin, school, classesLoaded, classes, memberDoc, user]);
+
+  // Sync updated subjects for শিশু–আলিম শ্রেণী exams (only exams without saved results automatically)
+  useEffect(() => {
+    if (!isAdmin || !school || !classesLoaded || !examsLoaded || !resultsLoaded) return;
+    const storageKey = `madrasa_synced_shishu_10_subjects_v5_${school.id}`;
+    if (localStorage.getItem(storageKey)) return;
+    localStorage.setItem(storageKey, '1');
+
+    syncPrimaryClassSubjects(school.id, classes, exams, results, false).catch(() => {});
+  }, [isAdmin, school, classesLoaded, examsLoaded, resultsLoaded, classes, exams, results]);
+
+  useEffect(() => {
+    if (selectedClassId !== 'ALL' && classesLoaded && !classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId('ALL');
+    }
+  }, [selectedClassId, classes, classesLoaded]);
+
+  const missingStandardCount = useMemo(() => {
+    const existing = new Set(classes.map((c) => c.name.trim()));
+    return STANDARD_CLASSES.filter((c) => !existing.has(c.name)).length;
+  }, [classes]);
+
+  const handleSeedStandardClasses = async () => {
+    if (!school) return;
+    try {
+      const studentClassIds = new Set(students.map((s) => s.classId));
+      const emptyLegacyIds = classes
+        .filter((c) => isLegacyUnwantedClassName(c.name) && !studentClassIds.has(c.id))
+        .map((c) => c.id);
+      if (emptyLegacyIds.length > 0) {
+        await deleteClassesBatch(school.id, emptyLegacyIds);
+      }
+      const added = await ensureStandardClasses(
+        school.id,
+        classes,
+        memberDoc?.name || user?.displayName || ''
+      );
+      if (added > 0) {
+        showFeedback(`শিশু–আলিম ২য় বর্ষ (${toBnNumber(added)}টি নতুন শ্রেণি) যুক্ত হয়েছে!`);
+      } else {
+        showFeedback('সব শ্রেণি ইতোমধ্যে যুক্ত আছে।');
+      }
+    } catch {
+      showFeedback('শ্রেণি যুক্ত করা যায়নি।', true);
+    }
+  };
+
   const liveBannerNotice = useMemo(
     () => notices.find((n) => n.isLiveBanner) || null,
     [notices]
@@ -386,6 +515,41 @@ function PortalShell() {
         <GoogleSignInScreen onSignIn={handleSignIn} loading={authLoading} error={authError} />
         <OfflineIndicator />
       </>
+    );
+  }
+
+  // Network / Offline resolution error — allow safe retry without showing onboarding
+  if (resolveError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F8F7] p-6">
+        <div className="w-full max-w-md rounded-2xl border border-[#E2E8E5] bg-white p-6 text-center shadow-sm">
+          <img
+            src={EMBLEM_SRC}
+            alt="লোগো"
+            referrerPolicy="no-referrer"
+            className="mx-auto h-14 w-14 rounded-2xl border border-[#E2E8E5] bg-white p-1.5 object-contain"
+          />
+          <h2 className="mt-4 text-lg font-bold text-[#13231D]">সংযোগ সমস্যা</h2>
+          <p className="mt-2 text-sm text-[#52665E]">{resolveError}</p>
+          <div className="mt-5 flex gap-2.5">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm font-medium text-[#384D45] hover:bg-[#EFF4F1]"
+            >
+              লগআউট
+            </button>
+            <button
+              type="button"
+              onClick={() => setResolveTick((t) => t + 1)}
+              className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-semibold text-white hover:bg-[#09523C]"
+            >
+              পুনরায় চেষ্টা করুন
+            </button>
+          </div>
+        </div>
+        <OfflineIndicator />
+      </div>
     );
   }
 
@@ -533,13 +697,13 @@ function PortalShell() {
                   সব শ্রেণি
                 </button>
               )}
-              {classes.map((cls) => (
+              {sortedClasses.map((cls) => (
                 <button
                   key={cls.id}
                   type="button"
                   onClick={() => setSelectedClassId(cls.id)}
                   className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-                    selectedClassId === cls.id || (activeTab === 'attendance' && selectedClassId === 'ALL' && cls.id === classes[0]?.id)
+                    selectedClassId === cls.id || (activeTab === 'attendance' && selectedClassId === 'ALL' && cls.id === sortedClasses[0]?.id)
                       ? 'bg-[#0D6B4F] text-white'
                       : 'bg-[#EFF4F1] text-[#384D45] hover:bg-[#E1ECE6]'
                   }`}
@@ -547,6 +711,16 @@ function PortalShell() {
                   {cls.name}
                 </button>
               ))}
+              {isAdmin && missingStandardCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSeedStandardClasses}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#0D6B4F] bg-[#ECF5F1] px-3 text-xs font-semibold text-[#0D6B4F] hover:bg-[#DCEEE6] whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>সব শ্রেণি যুক্ত (শিশু–আলিম)</span>
+                </button>
+              )}
               {isAdmin && (
                 <button
                   type="button"
@@ -566,7 +740,7 @@ function PortalShell() {
           {activeTab === 'dashboard' && (
             <DashboardTab
               school={school}
-              classes={classes}
+              classes={sortedClasses}
               students={students}
               admissions={admissions}
               attendance={attendance}
@@ -581,7 +755,7 @@ function PortalShell() {
           {activeTab === 'students' && (
             <StudentsTab
               schoolId={school.id}
-              classes={classes}
+              classes={sortedClasses}
               selectedClassId={selectedClassId}
               students={students}
               isAdmin={isAdmin}
@@ -591,17 +765,18 @@ function PortalShell() {
           {activeTab === 'admissions' && (
             <AdmissionsTab
               schoolId={school.id}
-              classes={classes}
+              classes={sortedClasses}
               selectedClassId={selectedClassId}
               admissions={admissions}
               students={students}
+              isAdmin={isAdmin}
               onFeedback={showFeedback}
             />
           )}
           {activeTab === 'attendance' && (
             <AttendanceTab
               school={school}
-              classes={classes}
+              classes={sortedClasses}
               selectedClassId={selectedClassId}
               students={students}
               attendance={attendance}
@@ -614,11 +789,12 @@ function PortalShell() {
           {activeTab === 'exams' && (
             <ExamsResultsTab
               schoolId={school.id}
-              classes={classes}
+              classes={sortedClasses}
               selectedClassId={selectedClassId}
               students={students}
               exams={exams}
               results={results}
+              attendance={attendance}
               isAdmin={isAdmin}
               onPrint={setPrintModal}
               onFeedback={showFeedback}
@@ -627,7 +803,7 @@ function PortalShell() {
           {activeTab === 'fees' && (
             <FeesTab
               schoolId={school.id}
-              classes={classes}
+              classes={sortedClasses}
               selectedClassId={selectedClassId}
               students={students}
               feeConfigs={feeConfigs}
@@ -656,7 +832,7 @@ function PortalShell() {
               currentUserId={user.uid}
               isAdmin={isAdmin}
               backupData={{
-                classes,
+                classes: sortedClasses,
                 students,
                 admissions,
                 attendance,
@@ -758,7 +934,7 @@ function PortalShell() {
                 required
                 value={newClassName}
                 onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="যেমন: কিতাব বিভাগ / ৪র্থ শ্রেণি"
+                placeholder="যেমন: ১০ম শ্রেণী (বিজ্ঞান)"
                 className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm"
               />
               <input

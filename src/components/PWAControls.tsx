@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Share2, WifiOff, X } from 'lucide-react';
+import { EMBLEM_SRC } from '../lib/firebase';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 export function useShareAppLink() {
@@ -44,11 +45,19 @@ export function PWAInstallModal({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold text-[#13231D]">অ্যাপ ডাউনলোড ও ইনস্টল করুন</h3>
-            <p className="mt-0.5 text-xs text-[#52665E]">
-              যেকোনো অ্যান্ড্রয়েড, আইফোন বা কম্পিউটারে অ্যাপ হিসেবে ব্যবহার করুন।
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src={EMBLEM_SRC}
+              alt="অ্যাপ আইকন"
+              referrerPolicy="no-referrer"
+              className="h-12 w-12 shrink-0 rounded-xl border border-[#D4DFDA] bg-white p-1 object-contain shadow-xs"
+            />
+            <div>
+              <h3 className="text-lg font-bold text-[#13231D]">অ্যাপ ডাউনলোড ও ইনস্টল করুন</h3>
+              <p className="mt-0.5 text-xs text-[#52665E]">
+                যেকোনো অ্যান্ড্রয়েড, আইফোন বা কম্পিউটারে অ্যাপ হিসেবে ব্যবহার করুন।
+              </p>
+            </div>
           </div>
           <button
             type="button"

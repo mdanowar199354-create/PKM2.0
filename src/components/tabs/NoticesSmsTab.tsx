@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Megaphone, MessageSquare, Plus, Send, Trash2, X } from 'lucide-react';
+import { Megaphone, MessageSquare, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
 import {
   deleteNotice,
+  deleteSmsLog,
   logSms,
   saveNotice,
+  sendOfficialSms,
 } from '../../services/madrasaService';
 import type { Notice, NoticeCategory, SmsLog, SmsType } from '../../types/madrasa';
-import { buildSmsUrl, timestampToDateStr } from '../../utils/resultCalc';
+import { OFFICIAL_SMS_SENDER_PHONE, timestampToDateStr, toBnNumber } from '../../utils/resultCalc';
 
 interface Props {
   schoolId: string;
@@ -27,6 +29,9 @@ export function NoticesSmsTab({
 }: Props) {
   const [subTab, setSubTab] = useState<'notices' | 'sms'>('notices');
   const [showNoticeForm, setShowNoticeForm] = useState(false);
+  const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
+  const [confirmDeleteNoticeId, setConfirmDeleteNoticeId] = useState<string | null>(null);
+  const [confirmDeleteSmsId, setConfirmDeleteSmsId] = useState<string | null>(null);
 
   // Notice form
   const [title, setTitle] = useState('');
@@ -40,24 +45,44 @@ export function NoticesSmsTab({
   const [smsMessage, setSmsMessage] = useState('');
   const [smsType, setSmsType] = useState<SmsType>('NOTICE');
 
+  const openCreateNotice = () => {
+    setEditingNotice(null);
+    setTitle('');
+    setBody('');
+    setCategory('GENERAL');
+    setIsLiveBanner(false);
+    setShowNoticeForm(true);
+  };
+
+  const openEditNotice = (n: Notice) => {
+    setEditingNotice(n);
+    setTitle(n.title);
+    setBody(n.body || '');
+    setCategory(n.category);
+    setIsLiveBanner(n.isLiveBanner);
+    setShowNoticeForm(true);
+  };
+
   const handleSaveNotice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     try {
       await saveNotice(schoolId, {
+        id: editingNotice?.id,
         title: title.trim(),
         body: body.trim(),
         category,
         isLiveBanner,
-        authorName: userName,
+        authorName: editingNotice?.authorName || userName,
       });
+      setEditingNotice(null);
       setTitle('');
       setBody('');
       setIsLiveBanner(false);
       setShowNoticeForm(false);
-      onFeedback('নোটিশ প্রকাশ করা হয়েছে!');
+      onFeedback(editingNotice ? 'নোটিশ হালনাগাদ হয়েছে!' : 'নোটিশ প্রকাশ করা হয়েছে!');
     } catch {
-      onFeedback('নোটিশ প্রকাশ করা যায়নি।', true);
+      onFeedback('নোটিশ সংরক্ষণ করা যায়নি।', true);
     }
   };
 
@@ -65,21 +90,34 @@ export function NoticesSmsTab({
     e.preventDefault();
     if (!phone.trim() || !smsMessage.trim()) return;
     try {
+      const targetPhone = phone.trim();
+      const targetName = recipientName.trim() || 'অভিভাবক';
+      const body = smsMessage.trim();
+
+      const dispatchRes = await sendOfficialSms([
+        { recipientName: targetName, phone: targetPhone, message: body },
+      ]);
+      const sender = dispatchRes.senderPhone || OFFICIAL_SMS_SENDER_PHONE;
+      const delivered = Boolean(dispatchRes.results[0]?.delivered);
+
       await logSms(schoolId, {
-        recipientName: recipientName.trim() || 'অভিভাবক',
-        phone: phone.trim(),
-        message: smsMessage.trim(),
+        recipientName: targetName,
+        phone: targetPhone,
+        message: body,
         type: smsType,
-        status: 'OPENED',
-        sentBy: userName,
+        status: delivered ? 'SENT' : 'DRAFT',
+        sentBy: sender,
       });
-      window.location.href = buildSmsUrl(phone.trim(), smsMessage.trim());
       setRecipientName('');
       setPhone('');
       setSmsMessage('');
-      onFeedback('SMS অ্যাপ খোলা হয়েছে এবং লগে সংরক্ষিত হয়েছে।');
+      onFeedback(
+        delivered
+          ? `${toBnNumber(sender)} নম্বর থেকে SMS পাঠানো হয়েছে!`
+          : `SMS (প্রেরক: ${toBnNumber(sender)}) লগে সংরক্ষিত হয়েছে। সরাসরি পাঠাতে সার্ভার SMS গেটওয়ে সেট করুন।`
+      );
     } catch {
-      onFeedback('SMS লগ সংরক্ষণে সমস্যা হয়েছে।', true);
+      onFeedback('SMS পাঠানো বা লগ সংরক্ষণে সমস্যা হয়েছে।', true);
     }
   };
 
@@ -110,8 +148,8 @@ export function NoticesSmsTab({
         {subTab === 'notices' && (
           <button
             type="button"
-            onClick={() => setShowNoticeForm(true)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6B4F] px-4 text-sm font-medium text-white hover:bg-[#09523C]"
+            onClick={openCreateNotice}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6B4F] px-4 text-sm font-medium text-white hover:bg-[#09523C] whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>নতুন নোটিশ</span>
@@ -144,15 +182,53 @@ export function NoticesSmsTab({
                         .join(' · ')}
                     </div>
                   </div>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => deleteNotice(schoolId, n.id).then(() => onFeedback('নোটিশ মুছে ফেলা হয়েছে।'))}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => openEditNotice(n)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
+                        aria-label="নোটিশ সম্পাদনা"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    )}
+                    {isAdmin &&
+                      (confirmDeleteNoticeId === n.id ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              deleteNotice(schoolId, n.id)
+                                .then(() => {
+                                  setConfirmDeleteNoticeId(null);
+                                  onFeedback('নোটিশ মুছে ফেলা হয়েছে।');
+                                })
+                                .catch(() => onFeedback('নোটিশ মুছে ফেলা যায়নি।', true))
+                            }
+                            className="min-h-[36px] rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteNoticeId(null)}
+                            className="min-h-[36px] rounded-lg border border-[#D4DFDA] px-2 text-xs font-medium text-[#384D45] whitespace-nowrap"
+                          >
+                            না
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteNoticeId(n.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          aria-label="নোটিশ মুছুন"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      ))}
+                  </div>
                 </div>
               ))}
             </div>
@@ -166,7 +242,7 @@ export function NoticesSmsTab({
               <h3 className="text-base font-semibold text-[#13231D]">অভিভাবককে SMS পাঠান</h3>
             </div>
             <p className="text-xs text-[#52665E]">
-              বাটনে ট্যাপ করলে আপনার মোবাইলের SMS অ্যাপ তৈরি বার্তাসহ খুলে যাবে এবং নিচের লগে সংরক্ষিত থাকবে।
+              সকল SMS প্রতিষ্ঠানের নির্ধারিত <strong className="font-mono">{OFFICIAL_SMS_SENDER_PHONE}</strong> নম্বর থেকে পাঠানো হয় (কোনো শিক্ষকের ব্যক্তিগত নম্বর থেকে নয়) এবং নিচের লগে সংরক্ষিত থাকে।
             </p>
             <input
               value={recipientName}
@@ -207,7 +283,7 @@ export function NoticesSmsTab({
               className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white hover:bg-[#09523C]"
             >
               <Send className="h-4 w-4" />
-              <span>SMS অ্যাপে খুলুন</span>
+              <span>{OFFICIAL_SMS_SENDER_PHONE} থেকে SMS পাঠান</span>
             </button>
           </form>
 
@@ -220,12 +296,57 @@ export function NoticesSmsTab({
             ) : (
               <div className="divide-y divide-[#EEF2F0]">
                 {smsLogs.map((log) => (
-                  <div key={log.id} className="px-5 py-3.5">
-                    <div className="flex items-center justify-between text-xs text-[#52665E]">
-                      <span className="font-semibold text-[#13231D]">{log.recipientName} · <span className="font-mono">{log.phone}</span></span>
-                      <span>{timestampToDateStr(log.createdAt)}</span>
+                  <div key={log.id} className="flex items-start justify-between gap-3 px-5 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52665E]">
+                        <span className="font-semibold text-[#13231D]">
+                          {log.recipientName} · <span className="font-mono">{log.phone}</span>
+                        </span>
+                        <span>
+                          প্রেরক: <span className="font-mono">{log.sentBy || OFFICIAL_SMS_SENDER_PHONE}</span> ·{' '}
+                          <span className={log.status === 'SENT' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-700'}>
+                            {log.status === 'SENT' ? 'প্রেরিত' : 'লগে সংরক্ষিত'}
+                          </span>
+                          {timestampToDateStr(log.createdAt) ? ` · ${timestampToDateStr(log.createdAt)}` : ''}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-[#384D45]">{log.message}</p>
                     </div>
-                    <p className="mt-1 text-sm text-[#384D45]">{log.message}</p>
+                    {isAdmin &&
+                      (confirmDeleteSmsId === log.id ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              deleteSmsLog(schoolId, log.id)
+                                .then(() => {
+                                  setConfirmDeleteSmsId(null);
+                                  onFeedback('SMS লগ মুছে ফেলা হয়েছে।');
+                                })
+                                .catch(() => onFeedback('SMS লগ মুছে ফেলা যায়নি।', true))
+                            }
+                            className="min-h-[32px] rounded-lg bg-red-600 px-2 text-xs font-semibold text-white whitespace-nowrap"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSmsId(null)}
+                            className="min-h-[32px] rounded-lg border border-[#D4DFDA] px-2 text-xs text-[#384D45] whitespace-nowrap"
+                          >
+                            না
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSmsId(log.id)}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          aria-label="SMS লগ মুছুন"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      ))}
                   </div>
                 ))}
               </div>
@@ -238,8 +359,17 @@ export function NoticesSmsTab({
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4">
           <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[#13231D]">নতুন নোটিশ প্রকাশ</h3>
-              <button type="button" onClick={() => setShowNoticeForm(false)} className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52665E]">
+              <h3 className="text-lg font-bold text-[#13231D]">
+                {editingNotice ? 'নোটিশ সম্পাদনা' : 'নতুন নোটিশ প্রকাশ'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingNotice(null);
+                  setShowNoticeForm(false);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52665E]"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -281,8 +411,19 @@ export function NoticesSmsTab({
                 </label>
               </div>
               <div className="flex gap-2 pt-2">
-                <button type="button" onClick={() => setShowNoticeForm(false)} className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm">বাতিল</button>
-                <button type="submit" className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white">প্রকাশ করুন</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingNotice(null);
+                    setShowNoticeForm(false);
+                  }}
+                  className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm"
+                >
+                  বাতিল
+                </button>
+                <button type="submit" className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white">
+                  {editingNotice ? 'আপডেট সেভ করুন' : 'প্রকাশ করুন'}
+                </button>
               </div>
             </form>
           </div>

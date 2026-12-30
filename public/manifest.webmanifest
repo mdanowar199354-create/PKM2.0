@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "মাদ্রাসা পোর্টাল",
+  "short_name": "মাদ্রাসা",
+  "description": "অনলাইন মাদ্রাসা ও শিক্ষা প্রতিষ্ঠান ব্যবস্থাপনা পোর্টাল।",
+  "theme_color": "#0D6B4F",
+  "background_color": "#FFFFFF",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -37,6 +37,7 @@ export function StudentsTab({
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Student | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showPromote, setShowPromote] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -133,6 +134,7 @@ export function StudentsTab({
     setBusy(true);
     try {
       await deleteStudent(schoolId, st.id);
+      setConfirmDeleteId(null);
       onFeedback(`${st.name} মুছে ফেলা হয়েছে।`);
     } catch {
       onFeedback('মুছে ফেলার অনুমতি নেই।', true);
@@ -250,25 +252,46 @@ export function StudentsTab({
                         <span>{st.guardianPhone}</span>
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => openEdit(st)}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
-                      aria-label="সম্পাদনা"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() => handleDelete(st)}
-                        disabled={busy}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                        aria-label="মুছে ফেলুন"
+                        onClick={() => openEdit(st)}
+                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
+                        aria-label="সম্পাদনা"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Pencil className="h-4 w-4" />
                       </button>
                     )}
+                    {isAdmin &&
+                      (confirmDeleteId === st.id ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(st)}
+                            disabled={busy}
+                            className="min-h-[40px] rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+                          >
+                            নিশ্চিত মুছুন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[40px] rounded-lg border border-[#D4DFDA] px-2.5 text-xs font-medium text-[#384D45] whitespace-nowrap"
+                          >
+                            না
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(st.id)}
+                          disabled={busy}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          aria-label="মুছে ফেলুন"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      ))}
                   </div>
                 </div>
               );

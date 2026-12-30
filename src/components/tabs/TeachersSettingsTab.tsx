@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { Check, Copy, Download, Share2, Trash2, UserCheck, X } from 'lucide-react';
+import { Check, Copy, Download, Pencil, Share2, Trash2, UserCheck, X } from 'lucide-react';
 import {
   approveJoinRequest,
   cleanupCollectionRecords,
+  deleteClass,
+  deleteClassesBatch,
   rejectJoinRequest,
   removeMember,
+  updateClass,
   updateMemberRole,
   updateSchoolInfo,
 } from '../../services/madrasaService';
@@ -25,7 +28,7 @@ import type {
   StudentResult,
   UserRole,
 } from '../../types/madrasa';
-import { todayIso } from '../../utils/resultCalc';
+import { isLegacyUnwantedClassName, toBnNumber, todayIso } from '../../utils/resultCalc';
 import { PWAInstallModal, useShareAppLink } from '../PWAControls';
 
 interface Props {
@@ -65,9 +68,22 @@ export function TeachersSettingsTab({
   const [code, setCode] = useState(school.code || '');
   const [saving, setSaving] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<string | null>(null);
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
+  const [editingClass, setEditingClass] = useState<SchoolClass | null>(null);
+  const [clsName, setClsName] = useState('');
+  const [clsSection, setClsSection] = useState('');
+  const [clsYear, setClsYear] = useState('');
+  const [clsTeacher, setClsTeacher] = useState('');
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
+  const [mbrName, setMbrName] = useState('');
+  const [mbrDesignation, setMbrDesignation] = useState('');
+  const [mbrPhone, setMbrPhone] = useState('');
+  const [mbrRole, setMbrRole] = useState<UserRole>('TEACHER');
   const { shareOrCopy } = useShareAppLink();
 
   const pendingRequests = joinRequests.filter((r) => r.status === 'PENDING');
+  const legacyClasses = backupData.classes.filter((c) => isLegacyUnwantedClassName(c.name));
 
   const handleCopyCode = async () => {
     try {
@@ -136,6 +152,65 @@ export function TeachersSettingsTab({
       onFeedback(`${label} থেকে ${count}টি রেকর্ড পরিষ্কার করা হয়েছে।`);
     } catch {
       onFeedback('পরিষ্কার করার অনুমতি নেই।', true);
+    }
+  };
+
+  const openEditClassModal = (cls: SchoolClass) => {
+    setEditingClass(cls);
+    setClsName(cls.name);
+    setClsSection(cls.section || '');
+    setClsYear(cls.academicYear || String(new Date().getFullYear()));
+    setClsTeacher(cls.teacherName || '');
+  };
+
+  const handleSaveClassEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingClass || !clsName.trim()) return;
+    setSaving(true);
+    try {
+      await updateClass(school.id, editingClass.id, {
+        name: clsName.trim(),
+        section: clsSection.trim(),
+        academicYear: clsYear.trim() || String(new Date().getFullYear()),
+        teacherName: clsTeacher.trim(),
+      });
+      setEditingClass(null);
+      onFeedback('শ্রেণির তথ্য হালনাগাদ হয়েছে।');
+    } catch {
+      onFeedback('শ্রেণির তথ্য আপডেট করা যায়নি।', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEditMemberModal = (m: Member) => {
+    setEditingMember(m);
+    setMbrName(m.name);
+    setMbrDesignation(m.designation || 'সহকারী শিক্ষক');
+    setMbrPhone(m.phone || '');
+    setMbrRole(m.role);
+  };
+
+  const handleSaveMemberEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMember || mbrName.trim().length < 2) {
+      onFeedback('শিক্ষকের নাম কমপক্ষে ২ অক্ষরের হতে হবে।', true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateMemberRole(school.id, editingMember.uid, {
+        name: mbrName.trim(),
+        designation: mbrDesignation.trim(),
+        phone: mbrPhone.trim(),
+        role: editingMember.uid === school.ownerId ? 'ADMIN' : mbrRole,
+      });
+      setEditingMember(null);
+      onFeedback('শিক্ষকের তথ্য হালনাগাদ হয়েছে।');
+    } catch {
+      onFeedback('শিক্ষকের তথ্য আপডেট করা যায়নি।', true);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -265,35 +340,180 @@ export function TeachersSettingsTab({
                     .join(' · ')}
                 </div>
               </div>
-              {isAdmin && m.uid !== school.ownerId && (
-                <div className="flex items-center gap-2">
-                  <select
-                    value={m.role}
-                    onChange={(e) =>
-                      updateMemberRole(school.id, m.uid, { role: e.target.value as UserRole }).then(() =>
-                        onFeedback('ভূমিকা হালনাগাদ হয়েছে।')
-                      )
-                    }
-                    className="h-9 rounded-lg border border-[#D4DFDA] bg-white px-2.5 text-xs font-medium"
-                  >
-                    <option value="TEACHER">শিক্ষক</option>
-                    <option value="ADMIN">অ্যাডমিন</option>
-                  </select>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      removeMember(school.id, m.uid).then(() => onFeedback('শিক্ষক তালিকা থেকে সরানো হয়েছে।'))
-                    }
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                    onClick={() => openEditMemberModal(m)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
+                    aria-label={`${m.name} সম্পাদনা`}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Pencil className="h-4 w-4" />
                   </button>
+                  {m.uid !== school.ownerId && (
+                    <>
+                      <select
+                        value={m.role}
+                        onChange={(e) =>
+                          updateMemberRole(school.id, m.uid, { role: e.target.value as UserRole }).then(() =>
+                            onFeedback('ভূমিকা হালনাগাদ হয়েছে।')
+                          )
+                        }
+                        className="h-9 rounded-lg border border-[#D4DFDA] bg-white px-2.5 text-xs font-medium"
+                      >
+                        <option value="TEACHER">শিক্ষক</option>
+                        <option value="ADMIN">অ্যাডমিন</option>
+                      </select>
+                      {confirmRemoveMemberId === m.uid ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              removeMember(school.id, m.uid)
+                                .then(() => {
+                                  setConfirmRemoveMemberId(null);
+                                  onFeedback('শিক্ষক তালিকা থেকে সরানো হয়েছে।');
+                                })
+                                .catch(() => onFeedback('সরানো যায়নি।', true))
+                            }
+                            className="min-h-[36px] rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white whitespace-nowrap"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveMemberId(null)}
+                            className="min-h-[36px] rounded-lg border border-[#D4DFDA] px-2 text-xs text-[#384D45] whitespace-nowrap"
+                          >
+                            না
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveMemberId(m.uid)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          aria-label={`${m.name} সরান`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>
           ))}
         </div>
       </div>
+
+      {/* Class Management (Admin Only) */}
+      {isAdmin && (
+        <div className="overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white">
+          <div className="flex flex-col justify-between gap-3 border-b border-[#EEF2F0] px-5 py-3.5 sm:flex-row sm:items-center">
+            <div>
+              <h3 className="text-base font-semibold text-[#13231D]">
+                শ্রেণি পরিচালনা ({toBnNumber(backupData.classes.length)}টি)
+              </h3>
+              <p className="text-xs text-[#52665E]">
+                অপ্রয়োজনীয় বা পুরোনো শ্রেণি এখান থেকে বাদ দিতে পারবেন।
+              </p>
+            </div>
+            {legacyClasses.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  deleteClassesBatch(
+                    school.id,
+                    legacyClasses.map((c) => c.id)
+                  )
+                    .then((n) => onFeedback(`${toBnNumber(n)}টি পুরোনো শ্রেণি বাদ দেওয়া হয়েছে।`))
+                    .catch(() => onFeedback('শ্রেণি বাদ দেওয়া যায়নি।', true))
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>পুরোনো শ্রেণি ({toBnNumber(legacyClasses.length)}) বাদ দিন</span>
+              </button>
+            )}
+          </div>
+          <div className="divide-y divide-[#EEF2F0]">
+            {backupData.classes.map((cls) => {
+              const studentCount = backupData.students.filter((s) => s.classId === cls.id).length;
+              const isConfirming = confirmDeleteClassId === cls.id;
+              return (
+                <div
+                  key={cls.id}
+                  className="flex items-center justify-between gap-3 px-5 py-3"
+                >
+                  <div>
+                    <div className="text-sm font-semibold text-[#13231D]">{cls.name}</div>
+                    <div className="text-xs text-[#52665E]">
+                      {[
+                        cls.section ? `শাখা ${cls.section}` : '',
+                        cls.teacherName ? `শ্রেণি শিক্ষক: ${cls.teacherName}` : '',
+                        `শিক্ষার্থী ${toBnNumber(studentCount)} জন`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditClassModal(cls)}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
+                      aria-label={`${cls.name} সম্পাদনা`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteClassId(null);
+                            deleteClass(school.id, cls.id)
+                              .then(() => onFeedback(`"${cls.name}" বাদ দেওয়া হয়েছে।`))
+                              .catch(() => onFeedback('শ্রেণি বাদ দেওয়া যায়নি।', true));
+                          }}
+                          className="min-h-[36px] rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+                        >
+                          নিশ্চিত মুছুন
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteClassId(null)}
+                          className="min-h-[36px] rounded-lg border border-[#D4DFDA] px-2.5 text-xs font-medium text-[#384D45] whitespace-nowrap"
+                        >
+                          না
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (studentCount > 0) {
+                            setConfirmDeleteClassId(cls.id);
+                          } else {
+                            deleteClass(school.id, cls.id)
+                              .then(() => onFeedback(`"${cls.name}" বাদ দেওয়া হয়েছে।`))
+                              .catch(() => onFeedback('শ্রেণি বাদ দেওয়া যায়নি।', true));
+                          }
+                        }}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                        aria-label={`${cls.name} বাদ দিন`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Institution Settings */}
       {isAdmin && (
@@ -365,6 +585,153 @@ export function TeachersSettingsTab({
               <span>ছুটির তালিকা পরিষ্কার করুন</span>
               <Trash2 className="h-4 w-4" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Class Modal */}
+      {editingClass && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#13231D]">শ্রেণির তথ্য সম্পাদনা</h3>
+              <button
+                type="button"
+                onClick={() => setEditingClass(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52665E]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveClassEdit} className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#384D45]">শ্রেণির নাম *</label>
+                <input
+                  required
+                  value={clsName}
+                  onChange={(e) => setClsName(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#384D45]">শাখা / বিভাগ</label>
+                  <input
+                    value={clsSection}
+                    onChange={(e) => setClsSection(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#384D45]">শিক্ষাবর্ষ</label>
+                  <input
+                    value={clsYear}
+                    onChange={(e) => setClsYear(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 font-mono text-sm outline-none focus:border-[#0D6B4F]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#384D45]">শ্রেণি শিক্ষক</label>
+                <input
+                  value={clsTeacher}
+                  onChange={(e) => setClsTeacher(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingClass(null)}
+                  className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm font-medium text-[#384D45]"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white hover:bg-[#09523C]"
+                >
+                  {saving ? 'সেভ হচ্ছে...' : 'আপডেট করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Member Modal */}
+      {editingMember && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#13231D]">শিক্ষকের তথ্য সম্পাদনা</h3>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52665E]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveMemberEdit} className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#384D45]">নাম *</label>
+                <input
+                  required
+                  value={mbrName}
+                  onChange={(e) => setMbrName(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#384D45]">পদবি</label>
+                  <input
+                    value={mbrDesignation}
+                    onChange={(e) => setMbrDesignation(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#384D45]">মোবাইল</label>
+                  <input
+                    value={mbrPhone}
+                    onChange={(e) => setMbrPhone(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[#D4DFDA] px-3 font-mono text-sm outline-none focus:border-[#0D6B4F]"
+                  />
+                </div>
+              </div>
+              {editingMember.uid !== school.ownerId && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#384D45]">ভূমিকা</label>
+                  <select
+                    value={mbrRole}
+                    onChange={(e) => setMbrRole(e.target.value as UserRole)}
+                    className="h-11 w-full rounded-xl border border-[#D4DFDA] bg-white px-3 text-sm outline-none focus:border-[#0D6B4F]"
+                  >
+                    <option value="TEACHER">শিক্ষক</option>
+                    <option value="ADMIN">অ্যাডমিন</option>
+                  </select>
+                </div>
+              )}
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMember(null)}
+                  className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm font-medium text-[#384D45]"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white hover:bg-[#09523C]"
+                >
+                  {saving ? 'সেভ হচ্ছে...' : 'আপডেট করুন'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

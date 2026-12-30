@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Plus, Printer, Settings2, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Printer, Settings2, Trash2, X } from 'lucide-react';
 import {
   createFeePayment,
   deletePayment,
   saveClassFeeConfig,
   savePortalSettings,
+  updateFeePayment,
 } from '../../services/madrasaService';
 import type {
   ClassFeeConfig,
@@ -50,6 +51,8 @@ export function FeesTab({
   onFeedback,
 }: Props) {
   const [showPayForm, setShowPayForm] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<FeePayment | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -97,10 +100,37 @@ export function FeesTab({
     setShowConfig(true);
   };
 
+  const openCreatePayment = () => {
+    setEditingPayment(null);
+    setStudentId(classStudents[0]?.id || students[0]?.id || '');
+    setAmount('');
+    setCategory('মাসিক বেতন');
+    setMethod('CASH');
+    setStatus('PAID');
+    setNote('');
+    setPaidDate(todayIso());
+    setShowPayForm(true);
+  };
+
+  const openEditPayment = (pay: FeePayment) => {
+    setEditingPayment(pay);
+    setStudentId(pay.studentId);
+    setAmount(String(pay.amount));
+    setCategory(pay.category || 'মাসিক বেতন');
+    setMethod(pay.method);
+    setStatus(pay.status);
+    setNote(pay.note || '');
+    setPaidDate(pay.paidDate || todayIso());
+    setShowPayForm(true);
+  };
+
   const handleSavePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     const st = students.find((s) => s.id === studentId);
-    if (!st) {
+    const fallbackName = editingPayment?.studentName || '';
+    const fallbackRoll = editingPayment?.studentRoll || '';
+    const fallbackClassId = editingPayment?.classId || '';
+    if (!st && !editingPayment) {
       onFeedback('শিক্ষার্থী নির্বাচন করুন।', true);
       return;
     }
@@ -111,23 +141,40 @@ export function FeesTab({
     }
     setBusy(true);
     try {
-      await createFeePayment(schoolId, {
-        classId: st.classId,
-        studentId: st.id,
-        studentName: st.name,
-        studentRoll: st.roll,
-        receiptNo: generateReceiptNo(),
-        amount: amt,
-        category,
-        method,
-        status,
-        note: note.trim(),
-        paidDate,
-      });
+      if (editingPayment) {
+        await updateFeePayment(schoolId, editingPayment.id, {
+          classId: st ? st.classId : fallbackClassId,
+          studentId: st ? st.id : editingPayment.studentId,
+          studentName: st ? st.name : fallbackName,
+          studentRoll: st ? st.roll : fallbackRoll,
+          amount: amt,
+          category,
+          method,
+          status,
+          note: note.trim(),
+          paidDate,
+        });
+        onFeedback('ফি রসিদের তথ্য হালনাগাদ হয়েছে!');
+      } else if (st) {
+        await createFeePayment(schoolId, {
+          classId: st.classId,
+          studentId: st.id,
+          studentName: st.name,
+          studentRoll: st.roll,
+          receiptNo: generateReceiptNo(),
+          amount: amt,
+          category,
+          method,
+          status,
+          note: note.trim(),
+          paidDate,
+        });
+        onFeedback('ফি আদায় সফলভাবে সংরক্ষিত হয়েছে!');
+      }
+      setEditingPayment(null);
       setAmount('');
       setNote('');
       setShowPayForm(false);
-      onFeedback('ফি আদায় সফলভাবে সংরক্ষিত হয়েছে!');
     } catch {
       onFeedback('ফি সংরক্ষণ করা যায়নি।', true);
     } finally {
@@ -219,11 +266,8 @@ export function FeesTab({
           )}
           <button
             type="button"
-            onClick={() => {
-              setStudentId(classStudents[0]?.id || '');
-              setShowPayForm(true);
-            }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0D6B4F] px-4 text-sm font-medium text-white hover:bg-[#09523C]"
+            onClick={openCreatePayment}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0D6B4F] px-4 text-sm font-medium text-white hover:bg-[#09523C] whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>ফি জমা নিন</span>
@@ -262,19 +306,57 @@ export function FeesTab({
                   <button
                     type="button"
                     onClick={() => handlePrintPayslip(pay)}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#D4DFDA] px-3 text-xs font-medium text-[#13231D] hover:bg-[#ECF5F1]"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#D4DFDA] px-3 text-xs font-medium text-[#13231D] hover:bg-[#ECF5F1] whitespace-nowrap"
                   >
                     <Printer className="h-3.5 w-3.5 text-[#0D6B4F]" />
                     <span>পে-স্লিপ</span>
                   </button>
                   {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => deletePayment(schoolId, pay.id).then(() => onFeedback('রসিদ মুছে ফেলা হয়েছে।'))}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditPayment(pay)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4DFDA] text-[#384D45] hover:bg-[#EFF4F1]"
+                        aria-label="রসিদ সম্পাদনা"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      {confirmDeleteId === pay.id ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              deletePayment(schoolId, pay.id)
+                                .then(() => {
+                                  setConfirmDeleteId(null);
+                                  onFeedback('রসিদ মুছে ফেলা হয়েছে।');
+                                })
+                                .catch(() => onFeedback('রসিদ মুছে ফেলা যায়নি।', true))
+                            }
+                            className="min-h-[36px] rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[36px] rounded-lg border border-[#D4DFDA] px-2.5 text-xs font-medium text-[#384D45] whitespace-nowrap"
+                          >
+                            না
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(pay.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          aria-label="রসিদ মুছুন"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -283,15 +365,20 @@ export function FeesTab({
         )}
       </div>
 
-      {/* Record Payment Modal */}
+      {/* Record / Edit Payment Modal */}
       {showPayForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[#13231D]">ফি জমা রেকর্ড করুন</h3>
+              <h3 className="text-lg font-bold text-[#13231D]">
+                {editingPayment ? `রসিদ সম্পাদনা (${editingPayment.receiptNo})` : 'ফি জমা রেকর্ড করুন'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowPayForm(false)}
+                onClick={() => {
+                  setEditingPayment(null);
+                  setShowPayForm(false);
+                }}
                 className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52665E]"
               >
                 <X className="h-5 w-5" />
@@ -390,7 +477,10 @@ export function FeesTab({
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowPayForm(false)}
+                  onClick={() => {
+                    setEditingPayment(null);
+                    setShowPayForm(false);
+                  }}
                   className="h-11 flex-1 rounded-xl border border-[#D4DFDA] text-sm font-medium text-[#384D45]"
                 >
                   বাতিল
@@ -400,7 +490,7 @@ export function FeesTab({
                   disabled={busy}
                   className="h-11 flex-1 rounded-xl bg-[#0D6B4F] text-sm font-medium text-white hover:bg-[#09523C]"
                 >
-                  {busy ? 'সেভ হচ্ছে...' : 'রসিদ তৈরি করুন'}
+                  {busy ? 'সেভ হচ্ছে...' : editingPayment ? 'আপডেট সেভ করুন' : 'রসিদ তৈরি করুন'}
                 </button>
               </div>
             </form>

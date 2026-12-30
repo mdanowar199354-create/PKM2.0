@@ -41,7 +41,15 @@ import {
   type UserProfile,
   type UserRole,
 } from '../types/madrasa';
-import { generateJoinCode, sanitizeId } from '../utils/resultCalc';
+import {
+  defaultSubjectsForClassName,
+  generateJoinCode,
+  isPrimaryPresetClassName,
+  OFFICIAL_SMS_SENDER_PHONE,
+  sanitizeId,
+  STANDARD_CLASSES,
+  termSpecsForClassName,
+} from '../utils/resultCalc';
 
 const clip = (val: string | undefined, max: number): string => (val ?? '').trim().slice(0, max);
 
@@ -156,20 +164,16 @@ export async function createSchoolWithAdmin(input: {
       paymentInstruction: 'পেমেন্ট করার পর ট্রানজেকশন আইডি অফিসে জমা দিন।',
       autoSmsEnabled: true,
       smsSenderName: schoolPayload.name.slice(0, 60),
-      smsSenderPhone: schoolPayload.phone,
+      smsSenderPhone: OFFICIAL_SMS_SENDER_PHONE,
       updatedAt: serverTimestamp(),
     });
 
-    // Starter classes for immediate productivity (3 docs)
-    const starterClasses = [
-      { id: newId('cls'), name: 'নূরানী বিভাগ', section: 'ক' },
-      { id: newId('cls'), name: 'নাজেরা বিভাগ', section: 'ক' },
-      { id: newId('cls'), name: 'হিফয বিভাগ', section: 'ক' },
-    ];
+    // Standard classes (শিশু–১০ম ও আলিম ২য় বর্ষ) + 4 standard exams per class
     const year = String(new Date().getFullYear());
     const batch = writeBatch(db);
-    for (const c of starterClasses) {
-      batch.set(doc(db, 'schools', schoolId, 'classes', c.id), {
+    for (const c of STANDARD_CLASSES) {
+      const clsId = newId('cls');
+      batch.set(doc(db, 'schools', schoolId, 'classes', clsId), {
         name: c.name,
         section: c.section,
         academicYear: year,
@@ -177,6 +181,19 @@ export async function createSchoolWithAdmin(input: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      for (const spec of termSpecsForClassName(c.name)) {
+        batch.set(doc(db, 'schools', schoolId, 'exams', newId('exm')), {
+          classId: clsId,
+          name: spec.term,
+          term: spec.term,
+          academicYear: year,
+          examDate: '',
+          subjects: defaultSubjectsForClassName(c.name, spec.full),
+          published: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
     await batch.commit();
 
@@ -298,7 +315,7 @@ export async function savePortalSettings(schoolId: string, settings: Omit<Portal
       paymentInstruction: clip(settings.paymentInstruction, 300),
       autoSmsEnabled: Boolean(settings.autoSmsEnabled),
       smsSenderName: clip(settings.smsSenderName, 60),
-      smsSenderPhone: clip(settings.smsSenderPhone, FIELD_LIMITS.phone),
+      smsSenderPhone: OFFICIAL_SMS_SENDER_PHONE,
       updatedAt: serverTimestamp(),
     };
     const existing = await getDoc(doc(db, 'schools', schoolId, 'settings', 'portal'));
@@ -344,6 +361,7 @@ export async function rejectJoinRequest(schoolId: string, uid: string): Promise<
 }
 
 export async function updateMemberRole(schoolId: string, uid: string, updates: {
+  name?: string;
   role?: UserRole;
   active?: boolean;
   designation?: string;
@@ -353,6 +371,9 @@ export async function updateMemberRole(schoolId: string, uid: string, updates: {
   const path = `schools/${schoolId}/members/${uid}`;
   try {
     const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.name !== undefined && updates.name.trim().length >= 2) {
+      clean.name = clip(updates.name, FIELD_LIMITS.personName);
+    }
     if (updates.role) clean.role = updates.role;
     if (typeof updates.active === 'boolean') clean.active = updates.active;
     if (updates.designation !== undefined) clean.designation = clip(updates.designation, FIELD_LIMITS.designation);
@@ -397,10 +418,93 @@ export async function createClass(schoolId: string, input: {
   }
 }
 
+export async function updateClass(
+  schoolId: string,
+  classId: string,
+  input: {
+    name: string;
+    section?: string;
+    academicYear: string;
+    teacherName?: string;
+  }
+): Promise<void> {
+  const path = `schools/${schoolId}/classes/${classId}`;
+  try {
+    await updateDoc(doc(db, 'schools', schoolId, 'classes', classId), {
+      name: clip(input.name, FIELD_LIMITS.className),
+      section: clip(input.section, 40),
+      academicYear: clip(input.academicYear || String(new Date().getFullYear()), 20),
+      teacherName: clip(input.teacherName, 100),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteClass(schoolId: string, classId: string): Promise<void> {
   const path = `schools/${schoolId}/classes/${classId}`;
   try {
     await deleteDoc(doc(db, 'schools', schoolId, 'classes', classId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function ensureStandardClasses(
+  schoolId: string,
+  existingClasses: SchoolClass[],
+  teacherName?: string
+): Promise<number> {
+  const existingNames = new Set(existingClasses.map((c) => c.name.trim()));
+  const missing = STANDARD_CLASSES.filter((c) => !existingNames.has(c.name));
+  if (missing.length === 0) return 0;
+
+  const path = `schools/${schoolId}/classes`;
+  const year = String(new Date().getFullYear());
+  try {
+    const batch = writeBatch(db);
+    for (const c of missing) {
+      const clsId = newId('cls');
+      batch.set(doc(db, 'schools', schoolId, 'classes', clsId), {
+        name: c.name,
+        section: c.section,
+        academicYear: year,
+        teacherName: clip(teacherName, 100),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      for (const spec of termSpecsForClassName(c.name)) {
+        batch.set(doc(db, 'schools', schoolId, 'exams', newId('exm')), {
+          classId: clsId,
+          name: spec.term,
+          term: spec.term,
+          academicYear: year,
+          examDate: '',
+          subjects: defaultSubjectsForClassName(c.name, spec.full),
+          published: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteClassesBatch(schoolId: string, classIds: string[]): Promise<number> {
+  if (classIds.length === 0) return 0;
+  const path = `schools/${schoolId}/classes`;
+  try {
+    const batch = writeBatch(db);
+    for (const cid of classIds.slice(0, 50)) {
+      batch.delete(doc(db, 'schools', schoolId, 'classes', cid));
+    }
+    await batch.commit();
+    return classIds.length;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -542,6 +646,51 @@ export async function updateAdmissionStatus(schoolId: string, id: string, status
   }
 }
 
+export async function updateAdmission(
+  schoolId: string,
+  id: string,
+  input: {
+    classId: string;
+    studentName: string;
+    fatherName?: string;
+    motherName?: string;
+    guardianPhone?: string;
+    address?: string;
+    previousSchool?: string;
+    gender?: Gender;
+    appliedDate: string;
+    status: AdmissionStatus;
+  }
+): Promise<void> {
+  const path = `schools/${schoolId}/admissions/${id}`;
+  try {
+    await updateDoc(doc(db, 'schools', schoolId, 'admissions', id), {
+      classId: sanitizeId(input.classId),
+      studentName: clip(input.studentName, FIELD_LIMITS.personName),
+      fatherName: clip(input.fatherName, FIELD_LIMITS.personName),
+      motherName: clip(input.motherName, FIELD_LIMITS.personName),
+      guardianPhone: clip(input.guardianPhone, FIELD_LIMITS.phone),
+      address: clip(input.address, FIELD_LIMITS.address),
+      previousSchool: clip(input.previousSchool, 160),
+      gender: input.gender || 'MALE',
+      appliedDate: clip(input.appliedDate, 20),
+      status: input.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAdmission(schoolId: string, id: string): Promise<void> {
+  const path = `schools/${schoolId}/admissions/${id}`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId, 'admissions', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 // ---------- Attendance & Holidays ----------
 export async function saveAttendance(schoolId: string, classId: string, date: string, records: Record<string, AttendanceStatus>, updatedBy: string): Promise<void> {
   const docId = sanitizeId(`${classId}_${date}`);
@@ -567,6 +716,15 @@ export async function saveAttendance(schoolId: string, classId: string, date: st
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAttendance(schoolId: string, attendanceId: string): Promise<void> {
+  const path = `schools/${schoolId}/attendance/${attendanceId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId, 'attendance', attendanceId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -602,7 +760,7 @@ export async function saveExam(schoolId: string, input: {
   term?: string;
   academicYear: string;
   examDate?: string;
-  subjects: { name: string; fullMarks: number; passMarks: number }[];
+  subjects: { name: string; fullMarks: number; passMarks: number; isOptional?: boolean }[];
   published?: boolean;
 }): Promise<string> {
   const id = input.id || newId('exm');
@@ -615,6 +773,7 @@ export async function saveExam(schoolId: string, input: {
         name: clip(s.name, 60),
         fullMarks: Math.max(1, Math.min(500, Number(s.fullMarks) || 100)),
         passMarks: Math.max(0, Math.min(500, Number(s.passMarks) || 33)),
+        ...(s.isOptional ? { isOptional: true } : {}),
       }));
     const payload = {
       classId: sanitizeId(input.classId),
@@ -661,6 +820,118 @@ export async function deleteExam(schoolId: string, examId: string): Promise<void
   }
 }
 
+export async function ensureAllClassesTermExams(
+  schoolId: string,
+  classes: SchoolClass[],
+  existingExams: Exam[],
+  academicYear: string
+): Promise<number> {
+  const year = clip(academicYear, 20) || String(new Date().getFullYear());
+
+  const existingKeys = new Set(
+    existingExams
+      .filter((e) => e.academicYear === year)
+      .map((e) => `${e.classId}::${(e.term || e.name).trim()}`)
+  );
+
+  const ops: { classId: string; className: string; term: string; full: number }[] = [];
+  for (const cls of classes) {
+    for (const spec of termSpecsForClassName(cls.name)) {
+      if (!existingKeys.has(`${cls.id}::${spec.term}`)) {
+        ops.push({ classId: cls.id, className: cls.name, term: spec.term, full: spec.full });
+      }
+    }
+  }
+  if (ops.length === 0) return 0;
+
+  const path = `schools/${schoolId}/exams`;
+  try {
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const item of ops.slice(i, i + 400)) {
+        batch.set(doc(db, 'schools', schoolId, 'exams', newId('exm')), {
+          classId: sanitizeId(item.classId),
+          name: item.term,
+          term: item.term,
+          academicYear: year,
+          examDate: '',
+          subjects: defaultSubjectsForClassName(item.className, item.full),
+          published: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function syncPrimaryClassSubjects(
+  schoolId: string,
+  classes: SchoolClass[],
+  exams: Exam[],
+  results: StudentResult[],
+  includeWithResults = false
+): Promise<{ updatedCount: number; skippedWithResultsCount: number }> {
+  const classMap = new Map(classes.map((c) => [c.id, c]));
+  const examIdsWithResults = new Set(results.map((r) => r.examId));
+
+  const updates: { examId: string; subjects: { name: string; fullMarks: number; passMarks: number; isOptional?: boolean }[] }[] = [];
+  let skippedWithResultsCount = 0;
+
+  for (const exam of exams) {
+    const cls = classMap.get(exam.classId);
+    if (!cls || !isPrimaryPresetClassName(cls.name)) continue;
+    if (exam.term === 'অন্যান্য') continue;
+
+    const isTutorial =
+      exam.term === 'টিউটোরিয়াল ১' ||
+      exam.term === 'টিউটোরিয়াল ২' ||
+      (exam.subjects.length > 0 && exam.subjects.every((s) => s.fullMarks === 20));
+    const full = isTutorial ? 20 : 100;
+    const expected = defaultSubjectsForClassName(cls.name, full);
+
+    const currentSig = exam.subjects
+      .map((s) => `${s.name.trim()}:${s.fullMarks}:${s.isOptional ? 1 : 0}`)
+      .join('|');
+    const expectedSig = expected
+      .map((s) => `${s.name}:${s.fullMarks}:${s.isOptional ? 1 : 0}`)
+      .join('|');
+    if (currentSig === expectedSig) continue;
+
+    if (!includeWithResults && examIdsWithResults.has(exam.id)) {
+      skippedWithResultsCount += 1;
+      continue;
+    }
+
+    updates.push({ examId: exam.id, subjects: expected });
+  }
+
+  if (updates.length === 0) {
+    return { updatedCount: 0, skippedWithResultsCount };
+  }
+
+  const path = `schools/${schoolId}/exams`;
+  try {
+    for (let i = 0; i < updates.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const item of updates.slice(i, i + 400)) {
+        batch.update(doc(db, 'schools', schoolId, 'exams', item.examId), {
+          subjects: item.subjects,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    return { updatedCount: updates.length, skippedWithResultsCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function saveStudentResult(schoolId: string, input: {
   examId: string;
   classId: string;
@@ -703,6 +974,71 @@ export async function saveStudentResult(schoolId: string, input: {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveStudentResultsBatch(
+  schoolId: string,
+  entries: Array<{
+    examId: string;
+    classId: string;
+    studentId: string;
+    studentName: string;
+    studentRoll: string;
+    marks: Record<string, number>;
+    totalMarks: number;
+    fullMarks: number;
+    gpa: number;
+    grade: string;
+    passed: boolean;
+    exists: boolean;
+  }>
+): Promise<number> {
+  if (entries.length === 0) return 0;
+  const path = `schools/${schoolId}/results`;
+  try {
+    for (let i = 0; i < entries.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const item of entries.slice(i, i + 400)) {
+        const resId = sanitizeId(`${item.examId}_${item.studentId}`);
+        const ref = doc(db, 'schools', schoolId, 'results', resId);
+        const payload = {
+          classId: sanitizeId(item.classId),
+          studentName: clip(item.studentName, FIELD_LIMITS.personName),
+          studentRoll: clip(item.studentRoll, FIELD_LIMITS.roll),
+          marks: item.marks,
+          totalMarks: Math.max(0, Math.min(5000, item.totalMarks)),
+          fullMarks: Math.max(1, Math.min(5000, item.fullMarks)),
+          gpa: Math.max(0, Math.min(5, item.gpa)),
+          grade: clip(item.grade, 10),
+          passed: Boolean(item.passed),
+          updatedAt: serverTimestamp(),
+        };
+        if (item.exists) {
+          batch.update(ref, payload);
+        } else {
+          batch.set(ref, {
+            ...payload,
+            examId: sanitizeId(item.examId),
+            studentId: sanitizeId(item.studentId),
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    }
+    return entries.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteStudentResult(schoolId: string, resultId: string): Promise<void> {
+  const path = `schools/${schoolId}/results/${resultId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId, 'results', resultId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -767,6 +1103,44 @@ export async function createFeePayment(schoolId: string, input: {
   }
 }
 
+export async function updateFeePayment(
+  schoolId: string,
+  paymentId: string,
+  input: {
+    classId: string;
+    studentId: string;
+    studentName: string;
+    studentRoll: string;
+    amount: number;
+    category: string;
+    method: PaymentMethod;
+    monthLabel?: string;
+    status: PaymentStatus;
+    note?: string;
+    paidDate: string;
+  }
+): Promise<void> {
+  const path = `schools/${schoolId}/payments/${paymentId}`;
+  try {
+    await updateDoc(doc(db, 'schools', schoolId, 'payments', paymentId), {
+      classId: sanitizeId(input.classId),
+      studentId: sanitizeId(input.studentId),
+      studentName: clip(input.studentName, FIELD_LIMITS.personName),
+      studentRoll: clip(input.studentRoll, FIELD_LIMITS.roll),
+      amount: Math.max(0, Math.min(10000000, Number(input.amount) || 0)),
+      category: clip(input.category, 60),
+      method: input.method,
+      monthLabel: clip(input.monthLabel, 60),
+      status: input.status,
+      note: clip(input.note, FIELD_LIMITS.note),
+      paidDate: clip(input.paidDate, 20),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deletePayment(schoolId: string, paymentId: string): Promise<void> {
   const path = `schools/${schoolId}/payments/${paymentId}`;
   try {
@@ -818,6 +1192,61 @@ export async function deleteNotice(schoolId: string, noticeId: string): Promise<
   }
 }
 
+export interface GatewaySmsDispatchItem {
+  phone: string;
+  delivered: boolean;
+  status: 'SENT' | 'DRAFT';
+  senderPhone: string;
+  error?: string;
+}
+
+export async function sendOfficialSms(
+  recipients: Array<{ recipientName: string; phone: string; message: string }>
+): Promise<{
+  configured: boolean;
+  senderPhone: string;
+  results: GatewaySmsDispatchItem[];
+}> {
+  if (recipients.length === 0) {
+    return { configured: false, senderPhone: OFFICIAL_SMS_SENDER_PHONE, results: [] };
+  }
+  try {
+    const res = await fetch('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipients }),
+    });
+    if (!res.ok) {
+      return {
+        configured: false,
+        senderPhone: OFFICIAL_SMS_SENDER_PHONE,
+        results: recipients.map((r) => ({
+          phone: r.phone,
+          delivered: false,
+          status: 'DRAFT',
+          senderPhone: OFFICIAL_SMS_SENDER_PHONE,
+        })),
+      };
+    }
+    return (await res.json()) as {
+      configured: boolean;
+      senderPhone: string;
+      results: GatewaySmsDispatchItem[];
+    };
+  } catch {
+    return {
+      configured: false,
+      senderPhone: OFFICIAL_SMS_SENDER_PHONE,
+      results: recipients.map((r) => ({
+        phone: r.phone,
+        delivered: false,
+        status: 'DRAFT',
+        senderPhone: OFFICIAL_SMS_SENDER_PHONE,
+      })),
+    };
+  }
+}
+
 export async function logSms(schoolId: string, input: {
   recipientName: string;
   phone: string;
@@ -835,11 +1264,20 @@ export async function logSms(schoolId: string, input: {
       message: clip(input.message, FIELD_LIMITS.smsMessage),
       type: input.type,
       status: input.status,
-      sentBy: clip(input.sentBy, 100),
+      sentBy: clip(input.sentBy || OFFICIAL_SMS_SENDER_PHONE, 100),
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSmsLog(schoolId: string, smsId: string): Promise<void> {
+  const path = `schools/${schoolId}/smsLogs/${smsId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId, 'smsLogs', smsId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -885,9 +1323,9 @@ export const schoolQueries = {
   holidays: (schoolId: string) =>
     query(collection(db, 'schools', schoolId, 'holidays'), orderBy('date', 'asc'), limit(60)),
   exams: (schoolId: string) =>
-    query(collection(db, 'schools', schoolId, 'exams'), orderBy('createdAt', 'desc'), limit(80)),
+    query(collection(db, 'schools', schoolId, 'exams'), orderBy('createdAt', 'desc'), limit(200)),
   results: (schoolId: string) =>
-    query(collection(db, 'schools', schoolId, 'results'), limit(500)),
+    query(collection(db, 'schools', schoolId, 'results'), limit(2500)),
   feeConfigs: (schoolId: string) =>
     query(collection(db, 'schools', schoolId, 'feeConfigs'), limit(40)),
   payments: (schoolId: string) =>

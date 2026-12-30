@@ -141,6 +141,7 @@ export interface ExamSubject {
   name: string;
   fullMarks: number;
   passMarks: number;
+  isOptional?: boolean;
 }
 
 export interface Exam {
@@ -235,6 +236,111 @@ export interface MeritEntry {
   gpa: number;
   grade: string;
   passed: boolean;
+}
+
+export type ExamTermPreset =
+  | 'টিউটোরিয়াল ১'
+  | 'অর্ধ-বার্ষিক'
+  | 'টিউটোরিয়াল ২'
+  | 'বার্ষিক'
+  | 'প্রাক নির্বাচনী'
+  | 'নির্বাচনী'
+  | 'অন্যান্য';
+
+export interface CombinedSubjectBreakdown {
+  subjectName: string;
+  subjectFull: number;
+  mainPercentWeight: number;
+  isOptional?: boolean;
+  tutorialRaw: number;
+  tutorialFull: number;
+  tutorialScaled20: number;
+  mainRaw: number;
+  mainFull: number;
+  mainScaled70: number;
+  attendanceMarks10: number;
+  combinedTotal: number;
+  passed: boolean;
+}
+
+export interface CombinedStudentRow {
+  studentId: string;
+  studentName: string;
+  studentRoll: string;
+  fatherName?: string;
+  motherName?: string;
+  attendanceDays: number;
+  presentDays: number;
+  attendancePct: number;
+  attendanceMarks: number;
+  subjects: CombinedSubjectBreakdown[];
+  tutorialTotal20: number;
+  tutorialFull20: number;
+  mainTotal70: number;
+  mainFull70: number;
+  totalMarks: number;
+  fullMarks: number;
+  gpa: number;
+  grade: string;
+  passed: boolean;
+  rank: number;
+}
+
+export interface CombinedMarksheetSheet {
+  cycleLabel: string;
+  className: string;
+  academicYear: string;
+  tutorialExamName: string;
+  mainExamName: string;
+  subjectNames: string[];
+  rows: CombinedStudentRow[];
+}
+
+export interface FinalSubjectRow {
+  subjectName: string;
+  subjectFull: number;
+  mainPercentWeight: number;
+  isOptional?: boolean;
+  halfTutorial20: number;
+  halfMainRaw: number;
+  halfMainScaled70: number;
+  halfAttendance10: number;
+  halfTotal100: number;
+  annualTutorial20: number;
+  annualMainRaw: number;
+  annualMainScaled70: number;
+  annualAttendance10: number;
+  annualTotal100: number;
+  averageTotal100: number;
+  passed: boolean;
+}
+
+export interface FinalStudentRow {
+  studentId: string;
+  studentName: string;
+  studentRoll: string;
+  fatherName?: string;
+  motherName?: string;
+  attendancePct: number;
+  attendanceMarks: number;
+  subjects: FinalSubjectRow[];
+  halfGrandTotal: number;
+  annualGrandTotal: number;
+  finalAverageTotal: number;
+  fullMarks: number;
+  gpa: number;
+  grade: string;
+  passed: boolean;
+  rank: number;
+}
+
+export interface FinalMarksheetSheet {
+  className: string;
+  academicYear: string;
+  hasHalfYearly: boolean;
+  hasAnnual: boolean;
+  subjectNames: string[];
+  rows: FinalStudentRow[];
 }
 
 export const FIELD_LIMITS = {

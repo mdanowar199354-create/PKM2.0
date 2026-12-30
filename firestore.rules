@@ -425,7 +425,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(studentId) && isSchoolMember(schoolId) &&
           isValidStudent(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidStudent(incoming()) && isValidId(schoolId) && isValidId(studentId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'name', 'roll', 'fatherName', 'motherName', 'guardianPhone', 'address', 'gender', 'status', 'updatedAt']);
@@ -439,7 +439,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(admissionId) && isSchoolMember(schoolId) &&
           isValidAdmission(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidAdmission(incoming()) && isValidId(schoolId) && isValidId(admissionId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'studentName', 'fatherName', 'motherName', 'guardianPhone', 'address', 'previousSchool', 'gender', 'appliedDate', 'status', 'updatedAt']);
@@ -453,7 +453,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(attendanceId) && isSchoolMember(schoolId) &&
           isValidAttendance(incoming()) && incoming().updatedAt == request.time;
         allow update: if isValidAttendance(incoming()) && isValidId(schoolId) && isValidId(attendanceId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().classId == existing().classId &&
           incoming().date == existing().date &&
           incoming().updatedAt == request.time &&
@@ -478,7 +478,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(examId) && isSchoolMember(schoolId) &&
           isValidExam(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidExam(incoming()) && isValidId(schoolId) && isValidId(examId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'name', 'term', 'academicYear', 'examDate', 'subjects', 'published', 'updatedAt']);
@@ -492,7 +492,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(resultId) && isSchoolMember(schoolId) &&
           isValidResult(incoming()) && incoming().updatedAt == request.time;
         allow update: if isValidResult(incoming()) && isValidId(schoolId) && isValidId(resultId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().examId == existing().examId &&
           incoming().studentId == existing().studentId &&
           incoming().updatedAt == request.time &&
@@ -535,7 +535,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(noticeId) && isSchoolMember(schoolId) &&
           isValidNotice(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidNotice(incoming()) && isValidId(schoolId) && isValidId(noticeId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'isLiveBanner', 'authorName', 'updatedAt']);
@@ -549,7 +549,7 @@ service cloud.firestore {
         allow create: if isValidId(schoolId) && isValidId(smsId) && isSchoolMember(schoolId) &&
           isValidSmsLog(incoming()) && incoming().createdAt == request.time;
         allow update: if isValidSmsLog(incoming()) && isValidId(schoolId) && isValidId(smsId) &&
-          isSchoolMember(schoolId) &&
+          isSchoolAdmin(schoolId) &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status']);
         allow delete: if isValidId(schoolId) && isValidId(smsId) && isSchoolAdmin(schoolId);
